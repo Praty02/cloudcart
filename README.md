@@ -1,6 +1,6 @@
 # ☁️ CloudCart: Cloud-Native E-Commerce Microservices
 
-![CI/CD](https://github.com/OWNER/cloudcart/actions/workflows/ci.yml/badge.svg)
+![CI/CD](https://github.com/Praty02/cloudcart/actions/workflows/ci.yml/badge.svg)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3-brightgreen)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-ready-blue)
