@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudCart</title>
+<style>
+  :root { --bg:#0b1020; --panel:#141b2f; --line:#26304d; --text:#e6e9f2; --muted:#8b93ad; --accent:#7c5cff; --ok:#22c55e; --bad:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:20px; margin:0; } header h1 span { color:var(--accent); }
+  header .spacer { flex:1; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; font-weight:600; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input, select, textarea { background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:8px 10px; font:inherit; }
+  main { max-width:1200px; margin:0 auto; padding:24px; }
+  .toolbar { display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap; } .toolbar input { flex:1; min-width:200px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:8px; }
+  .card .cat { font-size:12px; color:var(--accent); text-transform:uppercase; letter-spacing:.06em; }
+  .card h3 { margin:0; font-size:16px; } .card p { margin:0; color:var(--muted); font-size:13px; flex:1; }
+  .price { font-size:18px; font-weight:700; } .stock { font-size:12px; color:var(--muted); } .out { color:var(--bad); }
+  .pager { display:flex; justify-content:center; gap:10px; margin-top:20px; align-items:center; color:var(--muted); }
+  .drawer { position:fixed; right:0; top:0; height:100%; width:min(420px,100%); background:var(--panel); border-left:1px solid var(--line); padding:20px; transform:translateX(100%); transition:.25s; z-index:10; overflow:auto; }
+  .drawer.open { transform:none; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .modal { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:20; }
+  .modal.open { display:flex; }
+  .modal form { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:24px; width:min(380px,92%); display:flex; flex-direction:column; gap:10px; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line); padding:10px 16px; border-radius:8px; display:none; z-index:30; }
+  .badge { background:var(--accent); border-radius:999px; padding:1px 8px; font-size:12px; margin-left:4px; }
+  .status-CONFIRMED { color:var(--ok); } .status-CANCELLED { color:var(--bad); }
+  .muted { color:var(--muted); font-size:13px; } .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>☁️ Cloud<span>Cart</span></h1>
+  <div class="spacer"></div>
+  <span id="who" class="muted"></span>
+  <button class="ghost hidden" id="adminBtn">+ Product</button>
+  <button class="ghost" id="ordersBtn">My orders</button>
+  <button class="ghost" id="cartBtn">Cart <span class="badge" id="cartCount">0</span></button>
+  <button id="authBtn">Login</button>
+</header>
+
+<main>
+  <div class="toolbar">
+    <input id="q" placeholder="Search products…">
+    <select id="category"><option value="">All categories</option></select>
+    <select id="sort">
+      <option value="name,asc">Name A–Z</option>
+      <option value="price,asc">Price: low → high</option>
+      <option value="price,desc">Price: high → low</option>
+    </select>
+  </div>
+  <div class="grid" id="products"></div>
+  <div class="pager"><button class="ghost" id="prev">‹ Prev</button><span id="pageInfo"></span><button class="ghost" id="next">Next ›</button></div>
+</main>
+
+<aside class="drawer" id="cart">
+  <div class="row"><h2 style="margin:0">Your cart</h2><button class="ghost" data-close="cart">✕</button></div>
+  <div id="cartItems"></div>
+  <div class="row"><strong>Total</strong><strong id="cartTotal">₹0</strong></div>
+  <textarea id="address" rows="2" placeholder="Shipping address" style="width:100%;margin:12px 0"></textarea>
+  <button id="checkout" style="width:100%">Place order</button>
+</aside>
+
+<aside class="drawer" id="orders">
+  <div class="row"><h2 style="margin:0">My orders</h2><button class="ghost" data-close="orders">✕</button></div>
+  <div id="orderList"></div>
+</aside>
+
+<div class="modal" id="authModal">
+  <form id="authForm">
+    <h2 style="margin:0" id="authTitle">Login</h2>
+    <input id="name" placeholder="Full name" class="hidden">
+    <input id="email" type="email" placeholder="Email" required>
+    <input id="password" type="password" placeholder="Password (min 8 chars)" required>
+    <button type="submit">Continue</button>
+    <a href="#" id="switchAuth" class="muted">New here? Create an account</a>
+    <span class="muted">Demo admin: admin@cloudcart.dev / Admin@12345</span>
+  </form>
+</div>
+
+<div class="modal" id="productModal">
+  <form id="productForm">
+    <h2 style="margin:0">New product</h2>
+    <input name="name" placeholder="Name" required>
+    <input name="category" placeholder="Category" required>
+    <input name="price" type="number" step="0.01" min="0.01" placeholder="Price" required>
+    <input name="stock" type="number" min="0" placeholder="Stock" required>
+    <textarea name="description" placeholder="Description" rows="3"></textarea>
+    <button type="submit">Create</button>
+  </form>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const inr = (n) => '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const state = { page: 0, totalPages: 1, cart: {}, user: null, token: null, registering: false };
+
+try {
+  state.cart = JSON.parse(localStorage.getItem('cc_cart') || '{}');
+  state.token = localStorage.getItem('cc_token');
+  state.user = JSON.parse(localStorage.getItem('cc_user') || 'null');
+} catch (e) { /* storage unavailable */ }
+
+function save() {
+  try {
+    localStorage.setItem('cc_cart', JSON.stringify(state.cart));
+    if (state.token) { localStorage.setItem('cc_token', state.token); localStorage.setItem('cc_user', JSON.stringify(state.user)); }
+    else { localStorage.removeItem('cc_token'); localStorage.removeItem('cc_user'); }
+  } catch (e) { /* ignore */ }
+}
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3000); }
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  const res = await fetch(path, { ...opts, headers });
+  if (res.status === 401 && state.token) { logout(); throw new Error('Session expired, please log in again'); }
+  const body = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.errors ? Object.entries(body.errors).map(([k, v]) => `${k} ${v}`).join(', ') : (body?.detail || res.statusText));
+  return body;
+}
+
+function renderHeader() {
+  $('who').textContent = state.user ? `Hi, ${state.user.name}` : '';
+  $('authBtn').textContent = state.user ? 'Logout' : 'Login';
+  $('adminBtn').classList.toggle('hidden', state.user?.role !== 'ADMIN');
+  $('cartCount').textContent = Object.values(state.cart).reduce((a, i) => a + i.qty, 0);
+}
+
+async function loadCategories() {
+  const cats = await api('/api/products/categories');
+  $('category').innerHTML = '<option value="">All categories</option>' + cats.map(c => `<option>${esc(c)}</option>`).join('');
+}
+
+async function loadProducts() {
+  const [sort, dir] = $('sort').value.split(',');
+  const params = new URLSearchParams({ page: state.page, size: 12, sort, dir });
+  if ($('q').value.trim()) params.set('q', $('q').value.trim());
+  if ($('category').value) params.set('category', $('category').value);
+  const data = await api('/api/products?' + params);
+  state.totalPages = Math.max(data.totalPages, 1);
+  $('pageInfo').textContent = `Page ${data.page + 1} of ${state.totalPages}`;
+  $('prev').disabled = state.page === 0; $('next').disabled = state.page + 1 >= state.totalPages;
+  $('products').innerHTML = data.content.map(p => `
+    <div class="card">
+      <span class="cat">${esc(p.category)}</span>
+      <h3>${esc(p.name)}</h3>
+      <p>${esc(p.description)}</p>
+      <span class="price">${inr(p.price)}</span>
+      <span class="stock ${p.inStock ? '' : 'out'}">${p.inStock ? p.stock + ' in stock' : 'Out of stock'}</span>
+      <button ${p.inStock ? '' : 'disabled'} data-add='${esc(JSON.stringify({ id: p.id, name: p.name, price: p.price }))}'>Add to cart</button>
+    </div>`).join('') || '<p class="muted">No products found.</p>';
+}
+
+function renderCart() {
+  const items = Object.values(state.cart);
+  $('cartItems').innerHTML = items.map(i => `
+    <div class="row"><div>${esc(i.name)}<div class="muted">${inr(i.price)} × ${i.qty}</div></div>
+    <div><button class="ghost" data-dec="${i.id}">−</button> <button class="ghost" data-inc="${i.id}">+</button></div></div>`).join('')
+    || '<p class="muted">Your cart is empty.</p>';
+  $('cartTotal').textContent = inr(items.reduce((a, i) => a + i.price * i.qty, 0));
+  $('checkout').disabled = items.length === 0;
+  renderHeader(); save();
+}
+
+async function loadOrders() {
+  const orders = await api('/api/orders');
+  $('orderList').innerHTML = orders.map(o => `
+    <div class="row" style="align-items:flex-start">
+      <div><strong>#${o.id}</strong> <span class="status-${o.status}">${o.status}</span>
+        <div class="muted">${new Date(o.createdAt).toLocaleString()}</div>
+        <div class="muted">${o.items.map(i => esc(i.productName) + ' × ' + i.quantity).join(', ')}</div></div>
+      <div style="text-align:right"><strong>${inr(o.total)}</strong><br>
+        ${o.status === 'CONFIRMED' ? `<button class="ghost" data-cancel="${o.id}">Cancel</button>` : ''}</div>
+    </div>`).join('') || '<p class="muted">No orders yet.</p>';
+}
+
+function logout() { state.token = null; state.user = null; save(); renderHeader(); }
+function requireLogin() { if (!state.token) { $('authModal').classList.add('open'); return false; } return true; }
+
+document.addEventListener('click', async (e) => {
+  const t = e.target;
+  try {
+    if (t.dataset.add) { const p = JSON.parse(t.dataset.add); state.cart[p.id] ??= { ...p, qty: 0 }; state.cart[p.id].qty++; renderCart(); toast(`Added ${p.name}`); }
+    else if (t.dataset.inc) { state.cart[t.dataset.inc].qty++; renderCart(); }
+    else if (t.dataset.dec) { const i = state.cart[t.dataset.dec]; if (--i.qty <= 0) delete state.cart[i.id]; renderCart(); }
+    else if (t.dataset.close) { $(t.dataset.close).classList.remove('open'); }
+    else if (t.dataset.cancel) { await api(`/api/orders/${t.dataset.cancel}/cancel`, { method: 'POST' }); toast('Order cancelled, stock released'); loadOrders(); loadProducts(); }
+    else if (t.classList.contains('modal')) { t.classList.remove('open'); }
+  } catch (err) { toast(err.message); }
+});
+
+$('cartBtn').onclick = () => { renderCart(); $('cart').classList.add('open'); };
+$('ordersBtn').onclick = async () => { if (!requireLogin()) return; try { await loadOrders(); $('orders').classList.add('open'); } catch (err) { toast(err.message); } };
+$('authBtn').onclick = () => state.user ? (logout(), toast('Logged out')) : $('authModal').classList.add('open');
+$('adminBtn').onclick = () => $('productModal').classList.add('open');
+$('switchAuth').onclick = (e) => {
+  e.preventDefault(); state.registering = !state.registering;
+  $('name').classList.toggle('hidden', !state.registering);
+  $('authTitle').textContent = state.registering ? 'Create account' : 'Login';
+  $('switchAuth').textContent = state.registering ? 'Have an account? Log in' : 'New here? Create an account';
+};
+$('authForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = { email: $('email').value, password: $('password').value };
+  if (state.registering) body.name = $('name').value;
+  try {
+    const res = await api(state.registering ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
+    state.token = res.accessToken; state.user = res.user; save(); renderHeader();
+    $('authModal').classList.remove('open'); toast(`Welcome, ${res.user.name}!`);
+  } catch (err) { toast(err.message); }
+};
+$('checkout').onclick = async () => {
+  if (!requireLogin()) return;
+  const items = Object.values(state.cart).map(i => ({ productId: i.id, quantity: i.qty }));
+  try {
+    const order = await api('/api/orders', { method: 'POST', body: JSON.stringify({ items, shippingAddress: $('address').value }) });
+    state.cart = {}; renderCart(); $('cart').classList.remove('open');
+    toast(`Order #${order.id} placed: ${inr(order.total)}`); loadProducts();
+  } catch (err) { toast(err.message); }
+};
+$('productForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  try {
+    await api('/api/products', { method: 'POST', body: JSON.stringify(body) });
+    e.target.reset(); $('productModal').classList.remove('open'); toast('Product created'); loadCategories(); loadProducts();
+  } catch (err) { toast(err.message); }
+};
+let debounce;
+$('q').oninput = () => { clearTimeout(debounce); debounce = setTimeout(() => { state.page = 0; loadProducts().catch(err => toast(err.message)); }, 300); };
+$('category').onchange = $('sort').onchange = () => { state.page = 0; loadProducts().catch(err => toast(err.message)); };
+$('prev').onclick = () => { state.page--; loadProducts(); };
+$('next').onclick = () => { state.page++; loadProducts(); };
+
+renderHeader();
+loadCategories().then(loadProducts).catch(err => toast('Backend not reachable: ' + err.message));
+</script>
+</body>
+</html>

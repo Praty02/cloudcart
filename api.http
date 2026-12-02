@@ -1,0 +1,57 @@
+### CloudCart API examples. Works with IntelliJ HTTP Client or the VS Code "REST Client" extension.
+@base = http://localhost:8080
+
+### Register
+# @name register
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{ "name": "Pratyush", "email": "pratyush@example.com", "password": "Secret@123" }
+
+### Login
+# @name login
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "pratyush@example.com", "password": "Secret@123" }
+
+### Admin login
+# @name admin
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "admin@cloudcart.dev", "password": "Admin@12345" }
+
+### Me
+GET {{base}}/api/users/me
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Browse products (public)
+GET {{base}}/api/products?category=Books&sort=price&dir=asc&page=0&size=10
+
+### Search
+GET {{base}}/api/products?q=keyboard
+
+### Create product (admin)
+POST {{base}}/api/products
+Authorization: Bearer {{admin.response.body.accessToken}}
+Content-Type: application/json
+
+{ "name": "Raspberry Pi 5", "description": "8GB", "category": "Electronics", "price": 7999, "stock": 20 }
+
+### Place order
+# @name order
+POST {{base}}/api/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 1, "quantity": 1 }, { "productId": 5, "quantity": 2 } ],
+  "shippingAddress": "CGC Landran, Mohali, Punjab" }
+
+### My orders
+GET {{base}}/api/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### Cancel order
+POST {{base}}/api/orders/{{order.response.body.id}}/cancel
+Authorization: Bearer {{login.response.body.accessToken}}

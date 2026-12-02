@@ -1,0 +1,104 @@
+name: cloudcart
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  environment: &common-env
+    JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-0123456789}
+    DB_USER: cloudcart
+    DB_PASSWORD: ${DB_PASSWORD:-cloudcart}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cloudcart
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cloudcart}
+      POSTGRES_DB: cloudcart
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudcart"]
+      interval: 5s
+      retries: 10
+
+  user-service:
+    <<: *service-defaults
+    build: { context: ., args: { SERVICE: user-service } }
+    image: cloudcart/user-service
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres:5432/users_db
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: &health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q UP"]
+      interval: 10s
+      start_period: 40s
+      retries: 10
+
+  product-service:
+    <<: *service-defaults
+    build: { context: ., args: { SERVICE: product-service } }
+    image: cloudcart/product-service
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres:5432/products_db
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q UP"]
+
+  order-service:
+    <<: *service-defaults
+    build: { context: ., args: { SERVICE: order-service } }
+    image: cloudcart/order-service
+    environment:
+      <<: *common-env
+      DB_URL: jdbc:postgresql://postgres:5432/orders_db
+      PRODUCT_SERVICE_URL: http://product-service:8082
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health/readiness | grep -q UP"]
+
+  api-gateway:
+    <<: *service-defaults
+    build: { context: ., args: { SERVICE: api-gateway } }
+    image: cloudcart/api-gateway
+    environment:
+      <<: *common-env
+      USER_SERVICE_URL: http://user-service:8081
+      PRODUCT_SERVICE_URL: http://product-service:8082
+      ORDER_SERVICE_URL: http://order-service:8083
+    ports:
+      - "8080:8080"
+    depends_on:
+      user-service: { condition: service_healthy }
+      product-service: { condition: service_healthy }
+      order-service: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q UP"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    profiles: [monitoring]
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3000:3000"
+    depends_on: [prometheus]
+    profiles: [monitoring]
+
+volumes:
+  pgdata:
